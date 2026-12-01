@@ -7,7 +7,7 @@
 %
 %   Differences from analysis.m:
 %     - no .csv / calcium steps
-%     - eye position is not scaled (scaleEyePos skipped; raw units)
+%     - eye scaling factor is entered manually (scaleEyePos skipped)
 %     - TTL times are rounded to whole samples before use as indices
 %     - uses plotCycAvgsBehavior.m and write2excelBehavior.m
 %
@@ -87,10 +87,20 @@ else
     stimuli.fpTTL = [];
 end
 
-%%  Eye position (unscaled)
+%%  Eye position, scaled by a manually entered factor
+% Enter which eye channel to use (1 = hepos1, Spike2 ch 5; 2 = hepos2, ch 6)
+% and its scaling factor.
 
-eyeVectors(1).rawPos = detrend(rawData(1,params.test.dataSubset(4)).data);     % eye channel 1 (hepos1)
-params.eye.cali.sf = 1;
+params.eye.cali = {};
+params.eye.cali.chan = input('Eye channel to use (1 = hepos1, 2 = hepos2): ');
+while ~ismember(params.eye.cali.chan, [1 2])
+    params.eye.cali.chan = input('Please enter 1 or 2: ');
+end
+params.eye.cali.sf = input(sprintf('Scaling factor for eye channel %d: ', params.eye.cali.chan));
+
+eyeSubsetIdx = [4 5];                                                         % positions of hepos1/hepos2 in dataSubset
+eyeVectors(1).rawPos = rawData(1,params.test.dataSubset(eyeSubsetIdx(params.eye.cali.chan))).data * params.eye.cali.sf;
+eyeVectors(1).rawPos = detrend(eyeVectors(1).rawPos);                         % remove best straight-line fit
 
 %%  Find start and end times for all test segments
 
@@ -107,8 +117,25 @@ eyeVectors(1).filtPos = removeTransients(eyeVectors(1).rawPos)';
 
 %%  Keep only the experimental part of the record
 
-eyeVectors(2) = structfun(@(x) x(stimuli(1).fpTTL(end,1):stimuli(1).fpTTL(end,end)),eyeVectors,'UniformOutput',false);
-stimuliVectors(2) = structfun(@(x) x(stimuli(1).fpTTL(end,1):stimuli(1).fpTTL(end,end)),stimuliVectors,'UniformOutput',false);
+% Start/end of the recording in samples, from the last FP TTL on/off pair.
+% If either edge is missing (NaN) or out of range, fall back to the first
+% gap start (what segmenting.m uses as time zero) and the end of the record.
+nSamp = numel(eyeVectors(1).rawPos);
+recStart = NaN; recEnd = NaN;
+if ~isempty(stimuli(1).fpTTL)
+    recStart = stimuli(1).fpTTL(end,1);
+    recEnd   = stimuli(1).fpTTL(end,end);
+end
+if isnan(recStart) || recStart < 1
+    recStart = segmentTimes(1).gap(1);
+end
+if isnan(recEnd) || recEnd > nSamp || recEnd <= recStart
+    recEnd = nSamp;
+end
+fprintf('Using samples %d to %d (%.1f to %.1f s)\n', recStart, recEnd, recStart/params.test.fr, recEnd/params.test.fr);
+
+eyeVectors(2) = structfun(@(x) x(recStart:recEnd),eyeVectors,'UniformOutput',false);
+stimuliVectors(2) = structfun(@(x) x(recStart:recEnd),stimuliVectors,'UniformOutput',false);
 
 %%  Retinal slip
 
@@ -159,6 +186,3 @@ eyeVectors(1).type = 'Entire record vector';
 stimuliVectors(1).type = 'Entire record vector';
 eyeVectors(2).type = 'RunExpt data (extraneous removed)';
 stimuliVectors(2).type = 'RunExpt data (extraneous removed)';
-
-[~, baseName] = fileparts(params.test.file);
-save([baseName '.mat'], '-v7.3')
