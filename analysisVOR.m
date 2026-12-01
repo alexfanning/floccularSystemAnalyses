@@ -9,7 +9,8 @@
 %     - no .csv / calcium steps
 %     - eye scaling factor is entered manually (scaleEyePos skipped)
 %     - TTL times are rounded to whole samples before use as indices
-%     - uses plotCycAvgsBehavior.m and write2excelBehavior.m
+%     - uses plotCycAvgsBehavior.m, write2excelBehavior.m and
+%       computeRetinalSlipFixed.m (fixed sign convention)
 %
 %   Needs importSpike.m and readSpikeFile.m (32-bit .smr only).
 
@@ -34,9 +35,9 @@ params.test.nextCycleTime = 0;
 params.calcium.desacCalcium = 0;            % Kept only because some shared functions check it
 params.test.numConditions = 3;              % vord, visual (training), gap
 params.eye.madMultipliers = {};
-params.eye.madMultipliers.visual = 3;
-params.eye.madMultipliers.vord = 3;
-params.eye.madMultipliers.gap = 3;
+params.eye.madMultipliers.visual = 5;
+params.eye.madMultipliers.vord = 5;
+params.eye.madMultipliers.gap = 5;
 params.eye.sacLength = 500;
 params.eye.neighborThresh = 200;
 params.eye.isUsingSaccades = false;
@@ -69,8 +70,14 @@ params.test.file = fileName;
 
 stimuliVectors(1).drumPos = rawData(1,params.test.dataSubset(3)).data;                                     % drum position
 stimuliVectors(1).drumVel = smooth([diff(smooth(stimuliVectors(1).drumPos,50)); 0],50) * params.test.fr;   % drum velocity
-stimuliVectors(1).ttablePos = rawData(1,params.test.dataSubset(2)).data * -1;                              % turntable position (sign flipped)
-stimuliVectors(1).ttableVel = rawData(1,params.test.dataSubset(1)).data * -1;                              % turntable velocity
+% Turntable sign: analysis.m always multiplied the turntable by -1 because
+% the sign wasn't flipped properly during acquisition on the d019/d241a
+% rigs. Leave this false when the Spike2 file already has the correct sign
+% (drum and turntable opposite for gain up, in phase for gain down).
+params.test.flipTtable = false;
+ttableSign = 1 - 2*params.test.flipTtable;                                                                 % -1 if flipping, otherwise 1
+stimuliVectors(1).ttablePos = rawData(1,params.test.dataSubset(2)).data * ttableSign;                      % turntable position
+stimuliVectors(1).ttableVel = rawData(1,params.test.dataSubset(1)).data * ttableSign;                      % turntable velocity
 
 stimuli = struct();
 if ~isnan(params.test.dataSubset(6))
@@ -100,6 +107,14 @@ params.eye.cali.sf = input(sprintf('Scaling factor for eye channel %d: ', params
 
 eyeSubsetIdx = [4 5];                                                         % positions of hepos1/hepos2 in dataSubset
 eyeVectors(1).rawPos = rawData(1,params.test.dataSubset(eyeSubsetIdx(params.eye.cali.chan))).data * params.eye.cali.sf;
+
+% Eye sign: set true if, in VOR dark, eye velocity comes out in phase with
+% turntable velocity (it should be opposite). See the check printed after
+% the cycle averages.
+params.eye.flipEye = false;
+if params.eye.flipEye
+    eyeVectors(1).rawPos = -eyeVectors(1).rawPos;
+end
 eyeVectors(1).rawPos = detrend(eyeVectors(1).rawPos);                         % remove best straight-line fit
 
 %%  Find start and end times for all test segments
@@ -139,7 +154,7 @@ stimuliVectors(2) = structfun(@(x) x(recStart:recEnd),stimuliVectors,'UniformOut
 
 %%  Retinal slip
 
-stimuliVectors = computeRetinalSlip(stimuliVectors,eyeVectors,segmentTimes,params);
+stimuliVectors = computeRetinalSlipFixed(stimuliVectors,eyeVectors);
 
 %%  Segment data into blocks by test condition
 
@@ -152,7 +167,7 @@ stimuliVectors = computeRetinalSlip(stimuliVectors,eyeVectors,segmentTimes,param
 
 %%  Recalculate retinal slip with MAD-desaccaded eye
 
-stimuliVectors = computeRetinalSlip(stimuliVectors,eyeVectors,segmentTimes,params);
+stimuliVectors = computeRetinalSlipFixed(stimuliVectors,eyeVectors);
 [stimuliMat,stimuliVectors] = segmenting(stimuliVectors,segmentTimes,params,3);
 
 %%  Remove discontinuous data and blocks with too few good cycles
@@ -167,6 +182,20 @@ eye = cycAvg(eyeMat,eye,params,2);
 stimuli = cycAvg(stimuliMat,stimuli,params,3);
 
 plotCycAvgsBehavior(eye,stimuli,params)
+
+%%  Sign check: VOR-dark eye velocity should be opposite turntable velocity
+
+eyeAvg = eye.cycAvgs(4).vel.vord(:);
+headAvg = stimuli.cycAvgs(2).ttableVel.vord(:);
+ok = ~isnan(eyeAvg) & ~isnan(headAvg);
+if any(ok)
+    rMat = corrcoef(eyeAvg(ok), headAvg(ok));
+    fprintf('VOR-dark eye vs turntable: r = %.2f, amplitude ratio = %.2f\n', rMat(1,2), std(eyeAvg(ok))/std(headAvg(ok)));
+    if rMat(1,2) > 0
+        warning(['Eye velocity is in phase with turntable velocity in VOR dark. ' ...
+            'Eye or turntable sign is probably inverted: set params.eye.flipEye or params.test.flipTtable.'])
+    end
+end
 
 %%  Sines-fitting
 
