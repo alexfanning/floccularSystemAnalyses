@@ -8,8 +8,9 @@ function dataOut = convertMatsVecs(dataIn,parameters,type)
 
 % Grab data to iterate through
 numBlocks = [parameters.test.numBlocks.vord, parameters.test.numBlocks.visual, parameters.test.numBlocks.gap];
-blockLength = [parameters.test.numTime.vord, parameters.test.numTime.visual, parameters.test.numTime.gap];
+blockLength = [parameters.test.numTime.vord, parameters.test.numTime.visual, parameters.test.numTime.gap];    % block length (s)
 numTime = [parameters.test.numTime.vord, parameters.test.numTime.visual, parameters.test.numTime.gap];
+numCycles = numTime * parameters.test.frequency;                % cycles (matrix columns) per block; equals numTime only at 1 Hz
 dataOut = cell(max(numBlocks),parameters.test.numConditions);
 
 dataTemp = struct2cell(dataIn);
@@ -24,12 +25,12 @@ if type == 1
         for k = 1:numBlocks(i)
             
             if isempty(dataTemp{i})
-                dataOut{k,i} = NaN(1/parameters.test.frequency*parameters.test.fr,length(counter:counter + blockLength(i) - 1));
+                dataOut{k,i} = NaN(1/parameters.test.frequency*parameters.test.fr,numCycles(i));
             else
-                dataOut{k,i} = dataTemp{i}(:,counter:counter + blockLength(i) - 1);
+                dataOut{k,i} = dataTemp{i}(:,counter:counter + numCycles(i) - 1);
             end
 
-            counter = counter + blockLength(i);
+            counter = counter + numCycles(i);
         end
     
     end
@@ -64,7 +65,7 @@ elseif type == 4
     % Convert individual block vectors into individual block matrices
     for i = 1:parameters.test.numConditions
         for k = 1:numBlocks(i)
-            dataOut{k,i} = reshape(dataTemp{i,k},1/parameters.test.frequency*parameters.test.fr,numTime(i));
+            dataOut{k,i} = reshape(dataTemp{i,k},1/parameters.test.frequency*parameters.test.fr,numCycles(i));
         end
 
     end

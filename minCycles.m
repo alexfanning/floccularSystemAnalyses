@@ -58,7 +58,7 @@ for m = 1:parameters.test.numConditions
 
         % Fill blocks where data was removed with NaNs
         if isempty(matTemp{counter})
-            newMat{j,m} = NaN(1/parameters.test.frequency*parameters.test.fr,numTime(m));
+            newMat{j,m} = NaN(1/parameters.test.frequency*parameters.test.fr,numTime(m)*parameters.test.frequency);   % cycles = seconds x frequency
         end
 
         counter = counter + 1;
